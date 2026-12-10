@@ -35,21 +35,10 @@ internal static class SnippetNormalizer
 
         if (QueryComprehensionSyntax.IsQueryComprehensionOnlySnippet(trimmed))
         {
-            var script = ProbeScriptFormatter.ToScriptExpression(trimmed);
-
-            if (dbContextType is not null)
-            {
-                QueryableEntityTypeResolver.TryExtractConcreteEntityTypeName(
-                    trimmed,
-                    dbContextType,
-                    out var entityTypeName);
-
-                script = ProbeParameterStubber.Stub(
-                    script,
-                    new ProbeStubContext(dbContextType, entityTypeName));
-            }
-
-            return script;
+            // Execution must keep free identifiers. Session locals and #load constants
+            // (for example MinListPrice) are in scope here. Probe translation stubs
+            // unbound parameters separately so SQL preview can still compile.
+            return ProbeScriptFormatter.ToScriptExpression(trimmed);
         }
 
         var lines = InputLineUtilities.SplitLines(trimmed);
