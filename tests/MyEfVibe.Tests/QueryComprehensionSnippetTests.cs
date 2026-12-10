@@ -34,7 +34,7 @@ public sealed class QueryComprehensionSnippetTests
     }
 
     [Fact]
-    public void ForEvaluation_query_comprehension_with_external_parameter_stubs_parameter()
+    public void ForEvaluation_query_comprehension_preserves_external_parameter()
     {
         const string snippet = """
                                from product in db.Products
@@ -46,9 +46,56 @@ public sealed class QueryComprehensionSnippetTests
         var normalized = SnippetNormalizer.ForEvaluation(snippet, typeof(FakeAdventureWorksDbContext));
 
         Assert.Contains("product.ListPrice", normalized, StringComparison.Ordinal);
-        Assert.DoesNotContain("MinListPrice", normalized, StringComparison.Ordinal);
+        Assert.Contains("MinListPrice", normalized, StringComparison.Ordinal);
         Assert.DoesNotContain("0.ListPrice", normalized, StringComparison.Ordinal);
         ProbeTestHelper.AssertParsesAsScript(normalized);
+    }
+
+    [Fact]
+    public async Task EvaluateAsync_query_comprehension_uses_session_local_filter()
+    {
+        var options = new DbContextOptionsBuilder<ProbeHistoryDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+
+        await using var context = new ProbeHistoryDbContext(options);
+        context.Users.AddRange(
+            new ProbeHistoryUser { Id = 1 },
+            new ProbeHistoryUser { Id = 150 });
+        await context.SaveChangesAsync();
+
+        using var assemblyLoader = new InteractiveAssemblyLoader();
+        assemblyLoader.RegisterDependency(typeof(ProbeHistoryDbContext).Assembly);
+        assemblyLoader.RegisterDependency(typeof(DbContext).Assembly);
+        assemblyLoader.RegisterDependency(typeof(ReplQueryableRuntime).Assembly);
+
+        var workspaceAssemblyPaths = new[]
+            {
+                typeof(ProbeHistoryDbContext).Assembly.Location,
+                typeof(DbContext).Assembly.Location,
+                typeof(ReplQueryableRuntime).Assembly.Location,
+            }
+            .Where(static path => !string.IsNullOrWhiteSpace(path))
+            .ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var session = new ScriptSession(
+            typeof(ProbeHistoryDbContext),
+            context,
+            workspaceAssemblyPaths,
+            assemblyLoader);
+
+        await session.EvaluateAsync("var minId = 100;");
+
+        var result = await session.EvaluateAsync(
+            """
+            (from user in db.Users
+            where user.Id > minId
+            select user).ToArray()
+            """);
+
+        var users = Assert.IsAssignableFrom<ProbeHistoryUser[]>(result);
+        var user = Assert.Single(users);
+        Assert.Equal(150, user.Id);
     }
 
     [Fact]
