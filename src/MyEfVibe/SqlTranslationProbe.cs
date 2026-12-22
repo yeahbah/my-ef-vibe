@@ -651,12 +651,46 @@ internal static class SqlTranslationProbe
             }
         }
 
-        return LooksLikePredicate(arguments) ? arguments.Trim() : null;
+        if (LooksLikePredicate(arguments))
+        {
+            return arguments.Trim();
+        }
+
+        // First/Single/Count/Any also accept a predicate expression that is not an inline lambda,
+        // such as a session variable or helper invocation. Dropping those arguments rewrites
+        // First(pred) to First() and returns the wrong row.
+        foreach (var part in SplitTopLevelCommaSeparated(arguments))
+        {
+            var trimmed = part.Trim();
+
+            if (trimmed.Length == 0 || LooksLikeCancellationTokenArgument(trimmed))
+            {
+                continue;
+            }
+
+            return trimmed;
+        }
+
+        return null;
     }
 
     private static bool LooksLikePredicate(string arguments)
     {
         return arguments.Contains("=>", StringComparison.Ordinal);
+    }
+
+    private static bool LooksLikeCancellationTokenArgument(string argument)
+    {
+        var trimmed = argument.Trim();
+
+        if (trimmed.StartsWith("cancellationToken", StringComparison.OrdinalIgnoreCase))
+        {
+            var remainder = trimmed["cancellationToken".Length..].TrimStart();
+
+            return remainder.Length == 0 || remainder.StartsWith(':');
+        }
+
+        return trimmed.Contains("CancellationToken", StringComparison.Ordinal);
     }
 
     private static IEnumerable<string> SplitTopLevelCommaSeparated(string arguments)
