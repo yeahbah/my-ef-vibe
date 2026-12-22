@@ -27,6 +27,19 @@ public sealed class SqlTranslationProbeTests
     }
 
     [Fact]
+    public void TryCreateProbeExpression_FirstOrDefaultAsyncWithPredicateVariable_KeepsPredicate()
+    {
+        const string expression = "db.Departments.FirstOrDefaultAsync(pred, cancellationToken)";
+
+        var probe = SqlTranslationProbe.TryCreateProbeExpression(expression);
+
+        Assert.NotNull(probe);
+        Assert.Contains(".Where(pred)", probe, StringComparison.Ordinal);
+        Assert.EndsWith(".Take(1)", probe.TrimEnd(), StringComparison.Ordinal);
+        Assert.DoesNotContain("cancellationToken", probe, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TryCreateProbeExpression_First_AddsTake()
     {
         const string expression = "db.Products.First()";
@@ -108,6 +121,29 @@ public sealed class SqlTranslationProbeTests
         Assert.NotNull(probe);
         Assert.Equal("db.Actors.Count()", ProbeTestHelper.CollapseWhitespace(probe));
         Assert.True(SqlTranslationProbe.LooksLikeAggregateTerminalProbe(probe));
+    }
+
+    [Fact]
+    public void TryCreateProbeExpression_FirstWithPredicateVariable_KeepsPredicate()
+    {
+        const string expression = "db.Products.First(pred)";
+
+        var probe = SqlTranslationProbe.TryCreateProbeExpression(expression);
+
+        Assert.NotNull(probe);
+        Assert.Contains(".Where(pred)", probe, StringComparison.Ordinal);
+        Assert.EndsWith(".Take(1)", probe.TrimEnd(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TryCreateProbeExpression_CountWithPredicateVariable_KeepsPredicate()
+    {
+        const string expression = "db.Actors.Count(pred)";
+
+        var probe = SqlTranslationProbe.TryCreateProbeExpression(expression);
+
+        Assert.NotNull(probe);
+        Assert.Equal("db.Actors.Count(pred)", ProbeTestHelper.CollapseWhitespace(probe));
     }
 
     [Fact]

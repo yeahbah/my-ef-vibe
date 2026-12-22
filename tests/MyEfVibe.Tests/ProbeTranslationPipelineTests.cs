@@ -41,6 +41,20 @@ public sealed class ProbeTranslationPipelineTests
     }
 
     [Fact]
+    public void TryExtractPredicateArgument_keeps_predicate_variable()
+    {
+        Assert.Equal("pred", SqlTranslationProbe.TryExtractPredicateArgument("pred"));
+    }
+
+    [Fact]
+    public void TryExtractPredicateArgument_keeps_predicate_variable_before_cancellation_token()
+    {
+        Assert.Equal(
+            "pred",
+            SqlTranslationProbe.TryExtractPredicateArgument("pred, cancellationToken"));
+    }
+
+    [Fact]
     public void ProbeScriptFormatter_strips_as_no_tracking_from_include_probe()
     {
         const string probe = """

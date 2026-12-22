@@ -277,6 +277,29 @@ public sealed class SqlTranslationProbeExecutionRewriteTests
     }
 
     [Fact]
+    public void SnippetNormalizer_ForEvaluation_FirstWithPredicateVariable_KeepsPredicate()
+    {
+        var normalized = SnippetNormalizer.ForEvaluation(
+            "db.Users.First(pred);",
+            typeof(FakeRewriterDbContext));
+
+        Assert.Contains("pred", normalized, StringComparison.Ordinal);
+        Assert.DoesNotContain("Take(db.Users, 1)).FirstOrDefault()", normalized, StringComparison.Ordinal);
+        ProbeTestHelper.AssertParsesAsScript(normalized);
+    }
+
+    [Fact]
+    public void SnippetNormalizer_ForEvaluation_TakeThenFirstWithPredicateVariable_KeepsPredicate()
+    {
+        var normalized = SnippetNormalizer.ForEvaluation(
+            "db.Users.Take(5).First(pred);",
+            typeof(FakeRewriterDbContext));
+
+        Assert.Contains("pred", normalized, StringComparison.Ordinal);
+        ProbeTestHelper.AssertParsesAsScript(normalized);
+    }
+
+    [Fact]
     public void SnippetNormalizer_ForEvaluation_Count_UsesAsyncRuntimeWhenPreserveAsync()
     {
         var normalized = SnippetNormalizer.ForEvaluation(
