@@ -149,6 +149,21 @@ public sealed class ProbeParameterStubberTests
     }
 
     [Fact]
+    public void Stub_LiveEval_PreservesOuterEntityMemberAccess()
+    {
+        const string probe = "db.Users.Where(u => u.Id == user.Id)";
+
+        var stubbed = ProbeParameterStubber.Stub(
+            probe,
+            new ProbeStubContext(typeof(ProbeHistoryDbContext), nameof(ProbeHistoryUser)),
+            stubOuterMemberAccess: false);
+
+        Assert.Contains("user.Id", stubbed, StringComparison.Ordinal);
+        Assert.DoesNotContain("== 0", stubbed, StringComparison.Ordinal);
+        ProbeTestHelper.AssertParsesAsScript(stubbed);
+    }
+
+    [Fact]
     public void Stub_QueryComprehensionRangeVariable_NotReplaced()
     {
         const string probe = """

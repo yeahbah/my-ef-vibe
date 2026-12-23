@@ -20,7 +20,8 @@ internal static class RepositorySnippetAdapter
         normalized = ProbeParameterStubber.Stub(
             normalized,
             new ProbeStubContext(dbContextType, null),
-            preserveAsyncQueries);
+            preserveAsyncQueries,
+            stubOuterMemberAccess: false);
 
         if (!preserveAsyncQueries)
         {
