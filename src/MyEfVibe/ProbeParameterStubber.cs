@@ -12,7 +12,8 @@ internal static class ProbeParameterStubber
     internal static string Stub(
         string probeExpression,
         ProbeStubContext? context = null,
-        bool preserveLeadingAwait = false)
+        bool preserveLeadingAwait = false,
+        bool stubOuterMemberAccess = true)
     {
         if (string.IsNullOrWhiteSpace(probeExpression))
         {
@@ -34,7 +35,8 @@ internal static class ProbeParameterStubber
                 .SelectMany(CollectQueryRangeVariables)
                 .ToHashSet(StringComparer.Ordinal);
 
-            var rewritten = new ParameterStubRewriter(context, queryRangeVariables).Visit(tree.GetRoot());
+            var rewritten = new ParameterStubRewriter(context, queryRangeVariables, stubOuterMemberAccess)
+                .Visit(tree.GetRoot());
 
             if (rewritten is null)
             {
@@ -109,12 +111,17 @@ internal static class ProbeParameterStubber
     {
         private readonly ProbeStubContext? _context;
         private readonly HashSet<string> _queryRangeVariables;
+        private readonly bool _stubOuterMemberAccess;
         private readonly Stack<HashSet<string>> _lambdaParameters = new();
 
-        internal ParameterStubRewriter(ProbeStubContext? context, HashSet<string>? queryRangeVariables = null)
+        internal ParameterStubRewriter(
+            ProbeStubContext? context,
+            HashSet<string>? queryRangeVariables = null,
+            bool stubOuterMemberAccess = true)
         {
             _context = context;
             _queryRangeVariables = queryRangeVariables ?? new HashSet<string>(StringComparer.Ordinal);
+            _stubOuterMemberAccess = stubOuterMemberAccess;
         }
 
         public override SyntaxNode? VisitSimpleLambdaExpression(SimpleLambdaExpressionSyntax node)
@@ -146,7 +153,7 @@ internal static class ProbeParameterStubber
 
         public override SyntaxNode? VisitMemberAccessExpression(MemberAccessExpressionSyntax node)
         {
-            if (TryCreateStubFromOuterMemberAccess(node, out var literal))
+            if (_stubOuterMemberAccess && TryCreateStubFromOuterMemberAccess(node, out var literal))
             {
                 return literal;
             }
@@ -202,6 +209,11 @@ internal static class ProbeParameterStubber
                 return base.VisitIdentifierName(node);
             }
 
+            if (!_stubOuterMemberAccess && IsMemberAccessReceiver(node))
+            {
+                return base.VisitIdentifierName(node);
+            }
+
             if (IsCollectionContainsReceiver(node))
             {
                 return CreateCollectionStubLiteral(name);
@@ -213,6 +225,12 @@ internal static class ProbeParameterStubber
             }
 
             return CreateStubLiteral(name);
+        }
+
+        private static bool IsMemberAccessReceiver(IdentifierNameSyntax node)
+        {
+            return node.Parent is MemberAccessExpressionSyntax memberAccess
+                   && memberAccess.Expression == node;
         }
 
         private static bool IsCollectionContainsReceiver(IdentifierNameSyntax node)
@@ -237,7 +255,8 @@ internal static class ProbeParameterStubber
                 return entityPropertyLiteral;
             }
 
-            if (other is MemberAccessExpressionSyntax outerMemberAccess
+            if (_stubOuterMemberAccess
+                && other is MemberAccessExpressionSyntax outerMemberAccess
                 && TryCreateStubFromOuterMemberAccess(outerMemberAccess, out var outerMemberLiteral))
             {
                 return outerMemberLiteral;

@@ -46,7 +46,8 @@ internal static class SnippetNormalizer
 
                 script = ProbeParameterStubber.Stub(
                     script,
-                    new ProbeStubContext(dbContextType, entityTypeName));
+                    new ProbeStubContext(dbContextType, entityTypeName),
+                    stubOuterMemberAccess: false);
             }
 
             return script;
