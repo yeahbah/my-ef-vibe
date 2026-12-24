@@ -195,6 +195,7 @@ internal static class ProbeParameterStubber
                 || IsDeclaredInProbe(node)
                 || IsInTypeContext(node)
                 || IsMemberAccessPart(node)
+                || IsStaticOrTypeMemberAccessReceiver(node)
                 || IsAnonymousTypeMemberName(node)
                 || IsObjectInitializerMemberName(node)
                 || IsNamedArgumentName(node))
@@ -506,6 +507,24 @@ internal static class ProbeParameterStubber
         {
             return node.Parent is MemberAccessExpressionSyntax memberAccess
                    && memberAccess.Name == node;
+        }
+
+        /// <summary>
+        ///     Type and static member receivers such as <c>DateTime</c> in <c>DateTime.UtcNow</c> are not
+        ///     unbound probe parameters. Stubbing them rewrites <c>DateTime.UtcNow</c> to
+        ///     <c>DateTime.UtcNow.UtcNow</c> and breaks live async/Include evaluation.
+        /// </summary>
+        private static bool IsStaticOrTypeMemberAccessReceiver(IdentifierNameSyntax node)
+        {
+            if (node.Parent is not MemberAccessExpressionSyntax memberAccess
+                || memberAccess.Expression != node)
+            {
+                return false;
+            }
+
+            var name = node.Identifier.Text;
+
+            return name.Length > 0 && char.IsUpper(name[0]);
         }
 
         private static bool IsAnonymousTypeMemberName(IdentifierNameSyntax node)
