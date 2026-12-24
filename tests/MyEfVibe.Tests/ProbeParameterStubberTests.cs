@@ -168,6 +168,42 @@ public sealed class ProbeParameterStubberTests
         Assert.DoesNotContain("MinListPrice", stubbed, StringComparison.Ordinal);
         ProbeTestHelper.AssertParsesAsScript(stubbed);
     }
+
+    [Fact]
+    public void Stub_DateTimeUtcNowReceiver_IsNotReplaced()
+    {
+        const string probe = "db.Users.Where(u => u.CreatedAt < DateTime.UtcNow)";
+
+        var stubbed = ProbeParameterStubber.Stub(probe);
+
+        Assert.Contains("DateTime.UtcNow", stubbed, StringComparison.Ordinal);
+        Assert.DoesNotContain("DateTime.UtcNow.UtcNow", stubbed, StringComparison.Ordinal);
+        ProbeTestHelper.AssertParsesAsScript(stubbed);
+    }
+
+    [Fact]
+    public void Stub_GuidEmptyReceiver_IsNotReplaced()
+    {
+        const string probe = "db.Users.Where(u => u.Id != Guid.Empty)";
+
+        var stubbed = ProbeParameterStubber.Stub(probe);
+
+        Assert.Contains("Guid.Empty", stubbed, StringComparison.Ordinal);
+        Assert.DoesNotContain("Guid.Empty.Empty", stubbed, StringComparison.Ordinal);
+        ProbeTestHelper.AssertParsesAsScript(stubbed);
+    }
+
+    [Fact]
+    public void Stub_EfFunctionsReceiver_IsNotReplaced()
+    {
+        const string probe = "db.Users.Where(u => EF.Functions.Like(u.Name, \"%a%\"))";
+
+        var stubbed = ProbeParameterStubber.Stub(probe);
+
+        Assert.Contains("EF.Functions.Like", stubbed, StringComparison.Ordinal);
+        Assert.DoesNotContain("0.Functions", stubbed, StringComparison.Ordinal);
+        ProbeTestHelper.AssertParsesAsScript(stubbed);
+    }
 }
 
 public sealed class FakeGuidNoteDbContext : DbContext
