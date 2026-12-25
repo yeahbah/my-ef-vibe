@@ -255,7 +255,9 @@ internal static class SqlTranslationProbe
 
             var queryable = trimmed[..^suffix.Length].TrimEnd();
 
-            if (string.IsNullOrWhiteSpace(queryable) || ContainsEagerLoad(queryable))
+            if (string.IsNullOrWhiteSpace(queryable)
+                || ContainsEagerLoad(queryable)
+                || ContainsGroupBy(queryable))
             {
                 return null;
             }
@@ -302,7 +304,8 @@ internal static class SqlTranslationProbe
 
             if (string.IsNullOrWhiteSpace(queryable)
                 || !LinqEfQueryHeuristics.LooksLikeEfQuery(expression)
-                || ContainsEagerLoad(queryable))
+                || ContainsEagerLoad(queryable)
+                || ContainsGroupBy(queryable))
             {
                 continue;
             }
@@ -388,6 +391,15 @@ internal static class SqlTranslationProbe
     {
         return expression.Contains(".Include(", StringComparison.Ordinal)
                || expression.Contains(".ThenInclude(", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     EF Core cannot translate <c>GroupBy(...).Take(n)</c>, and later <c>Select</c>/<c>Where</c>
+    ///     operators bind to grouping elements rather than the root entity.
+    /// </summary>
+    internal static bool ContainsGroupBy(string expression)
+    {
+        return expression.Contains(".GroupBy(", StringComparison.Ordinal);
     }
 
     internal static bool LooksLikeAggregateTerminalProbe(string probe)
@@ -619,7 +631,7 @@ internal static class SqlTranslationProbe
             return null;
         }
 
-        if (takeLimit is null || ContainsEagerLoad(queryable))
+        if (takeLimit is null || ContainsEagerLoad(queryable) || ContainsGroupBy(queryable))
         {
             return queryable;
         }

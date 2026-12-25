@@ -31,6 +31,15 @@ public sealed class SqlTranslationProbeBoundedMaterializationTests
     }
 
     [Fact]
+    public void TryRewriteBoundedTerminalQuery_skips_groupby_chains()
+    {
+        var rewritten = SqlTranslationProbe.TryRewriteBoundedTerminalQuery(
+            "db.Products.GroupBy(p => p.Name).ToList()");
+
+        Assert.Null(rewritten);
+    }
+
+    [Fact]
     public void TryRewriteBoundedTerminalQuery_skips_include_chains()
     {
         var rewritten = SqlTranslationProbe.TryRewriteBoundedTerminalQuery(
