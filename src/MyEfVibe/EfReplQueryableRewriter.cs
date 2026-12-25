@@ -841,6 +841,13 @@ internal static partial class EfReplQueryableRewriter
             return null;
         }
 
+        // GroupBy changes the element type to IGrouping<,>. Casting back to the root entity
+        // makes later Select/Where lambdas fail to compile (g.Key) or bind to the wrong type.
+        if (SqlTranslationProbe.ContainsGroupBy(working))
+        {
+            return null;
+        }
+
         var pipeline = new List<(string Method, string Argument)>();
 
         while (TryParseAnyTrailingPipelineCall(working, out var methodName, out var argument, out var beforeCall))
