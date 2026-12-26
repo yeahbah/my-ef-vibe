@@ -450,7 +450,9 @@ internal static partial class EfReplQueryableRewriter
     {
         entityType = null!;
 
-        if (dbContextType is null || !source.StartsWith("db.", StringComparison.Ordinal))
+        if (dbContextType is null
+            || !source.StartsWith("db.", StringComparison.Ordinal)
+            || ContainsElementTypeChangingOperator(source))
         {
             return false;
         }
@@ -658,6 +660,14 @@ internal static partial class EfReplQueryableRewriter
             return null;
         }
 
+        // After SelectMany/Join the element type is no longer the root entity. Leave predicate
+        // terminals as instance calls so the lambda binds to the flattened sequence type.
+        if (!string.IsNullOrWhiteSpace(terminalPredicate)
+            && ContainsElementTypeChangingOperator(source))
+        {
+            return null;
+        }
+
         source = TryRewriteQueryableSource(source, dbContextType, options) ?? source;
 
         if (options.PreferAsyncQueries
@@ -841,6 +851,13 @@ internal static partial class EfReplQueryableRewriter
             return null;
         }
 
+        // SelectMany/Join/GroupJoin change the element type. Casting later Where/Select/OrderBy
+        // back to the root DbSet entity binds lambdas to the wrong type and fails at runtime.
+        if (ContainsElementTypeChangingOperator(working))
+        {
+            return null;
+        }
+
         var pipeline = new List<(string Method, string Argument)>();
 
         while (TryParseAnyTrailingPipelineCall(working, out var methodName, out var argument, out var beforeCall))
@@ -910,6 +927,17 @@ internal static partial class EfReplQueryableRewriter
                || expression.Contains(".ToArray(", StringComparison.Ordinal)
                || expression.Contains(".AsEnumerable(", StringComparison.Ordinal)
                || expression.Contains(".AsAsyncEnumerable(", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Operators that replace the sequence element type, so later lambdas must not be bound to the
+    ///     root <c>DbSet&lt;T&gt;</c> entity.
+    /// </summary>
+    private static bool ContainsElementTypeChangingOperator(string expression)
+    {
+        return expression.Contains(".SelectMany(", StringComparison.Ordinal)
+               || expression.Contains(".Join(", StringComparison.Ordinal)
+               || expression.Contains(".GroupJoin(", StringComparison.Ordinal);
     }
 
     private static string ApplySelect(
@@ -1074,7 +1102,8 @@ internal static partial class EfReplQueryableRewriter
     {
         entityType = null;
 
-        if (!source.StartsWith("db.", StringComparison.Ordinal))
+        if (!source.StartsWith("db.", StringComparison.Ordinal)
+            || ContainsElementTypeChangingOperator(source))
         {
             return false;
         }
@@ -1138,7 +1167,8 @@ internal static partial class EfReplQueryableRewriter
         propertyName = string.Empty;
         middle = string.Empty;
 
-        if (!source.StartsWith("db.", StringComparison.Ordinal))
+        if (!source.StartsWith("db.", StringComparison.Ordinal)
+            || ContainsElementTypeChangingOperator(source))
         {
             return false;
         }
