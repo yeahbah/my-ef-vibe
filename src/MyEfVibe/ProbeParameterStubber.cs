@@ -302,6 +302,7 @@ internal static class ProbeParameterStubber
 
             if (string.Equals(receiverName, "db", StringComparison.Ordinal)
                 || IsLambdaParameter(receiverName)
+                || _queryRangeVariables.Contains(receiverName)
                 || IsDeclaredInProbe(receiver))
             {
                 return false;
