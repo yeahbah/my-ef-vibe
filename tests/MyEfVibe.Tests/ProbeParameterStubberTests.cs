@@ -168,6 +168,48 @@ public sealed class ProbeParameterStubberTests
         Assert.DoesNotContain("MinListPrice", stubbed, StringComparison.Ordinal);
         ProbeTestHelper.AssertParsesAsScript(stubbed);
     }
+
+    [Fact]
+    public void Stub_QueryComprehensionRangeMember_IsNotReplaced()
+    {
+        const string probe = """
+                               from product in db.Products
+                               where product.Name == "Bike" && product.ListPrice > 15
+                               orderby product.Name
+                               select product.Name
+                               """;
+
+        var stubbed = ProbeParameterStubber.Stub(
+            probe,
+            new ProbeStubContext(typeof(QueryCompProductDbContext), "QueryCompProduct"));
+
+        Assert.Contains("product.Name", stubbed, StringComparison.Ordinal);
+        Assert.Contains("product.ListPrice", stubbed, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"\"", stubbed, StringComparison.Ordinal);
+        Assert.DoesNotContain("0 >", stubbed, StringComparison.Ordinal);
+        Assert.DoesNotContain("> 0", stubbed, StringComparison.Ordinal);
+        ProbeTestHelper.AssertParsesAsScript(stubbed);
+    }
+
+    [Fact]
+    public void Stub_QueryComprehensionJoinRangeMember_IsNotReplaced()
+    {
+        const string probe = """
+                               from product in db.Products
+                               join other in db.Products on product.ProductId equals other.ProductId
+                               select other.Name
+                               """;
+
+        var stubbed = ProbeParameterStubber.Stub(
+            probe,
+            new ProbeStubContext(typeof(QueryCompProductDbContext), "QueryCompProduct"));
+
+        Assert.Contains("product.ProductId", stubbed, StringComparison.Ordinal);
+        Assert.Contains("other.ProductId", stubbed, StringComparison.Ordinal);
+        Assert.Contains("other.Name", stubbed, StringComparison.Ordinal);
+        Assert.DoesNotContain("equals 0", stubbed, StringComparison.Ordinal);
+        ProbeTestHelper.AssertParsesAsScript(stubbed);
+    }
 }
 
 public sealed class FakeGuidNoteDbContext : DbContext
