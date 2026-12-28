@@ -255,11 +255,20 @@ internal static partial class EfReplQueryableRewriter
         return FormatWhereCall(source, predicate, dbContextType);
     }
 
-    private static string FormatWhereCall(string source, string predicate, Type? dbContextType)
+    private static string FormatWhereCall(
+        string source,
+        string predicate,
+        Type? dbContextType,
+        Type? elementType = null)
     {
-        if (TryResolveEntityTypeForDbRoot(source, dbContextType, out var entityType))
+        if (elementType is null)
         {
-            return $"{Runtime}.Where<{FormatTypeNameForScript(entityType)}>({source}, {predicate})";
+            TryResolveEntityTypeForDbRoot(source, dbContextType, out elementType);
+        }
+
+        if (elementType is not null)
+        {
+            return $"{Runtime}.Where<{FormatTypeNameForScript(elementType)}>({source}, {predicate})";
         }
 
         return $"{Runtime}.Where({source}, {predicate})";
@@ -867,7 +876,7 @@ internal static partial class EfReplQueryableRewriter
             {
                 var dbSetPropertyName = beforeWhere["db.".Length..].Split('.')[0];
                 TryResolveEntityTypeForDbSetProperty(dbContextType, dbSetPropertyName, out entityType);
-                rewritten = FormatWhereCall(beforeWhere, wherePredicate, dbContextType);
+                rewritten = FormatWhereCall(beforeWhere, wherePredicate, dbContextType, entityType);
             }
         }
         else if (IsDbRootOrDbRootChain(working, dbContextType, out entityType))
@@ -889,7 +898,7 @@ internal static partial class EfReplQueryableRewriter
             rewritten = method switch
             {
                 "Where" when SourceContainsProjection(rewritten) => $"{rewritten}.Where({argument})",
-                "Where" => FormatWhereCall(rewritten, argument, dbContextType),
+                "Where" => FormatWhereCall(rewritten, argument, dbContextType, currentElementType),
                 "Select" => ApplySelect(rewritten, argument, dbContextType, ref currentElementType, options),
                 "Take" => $"{Runtime}.Take({rewritten}, {argument})",
                 "Skip" => $"{Runtime}.Skip({rewritten}, {argument})",
