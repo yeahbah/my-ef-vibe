@@ -63,7 +63,7 @@ internal static class SnippetNormalizer
         if (lines.Length == 1)
         {
             return RewriteBoundedEfQuery(
-                NormalizeFinalLine(ReplaceContextAliases(lines[0].TrimEnd())),
+                NormalizeFinalStatement(ReplaceContextAliases(lines[0].TrimEnd())),
                 dbContextType,
                 preserveAsyncQueries);
         }
@@ -82,7 +82,7 @@ internal static class SnippetNormalizer
             }
 
             normalized[index] = index == lastNonEmptyIndex
-                ? NormalizeFinalLine(line)
+                ? NormalizeFinalStatement(line)
                 : line;
         }
 
@@ -144,6 +144,16 @@ internal static class SnippetNormalizer
         return -1;
     }
 
+    private static string NormalizeFinalStatement(string snippet)
+    {
+        if (!TrySplitLastTopLevelStatement(snippet, out var prefix, out var lastStatement))
+        {
+            return NormalizeFinalLine(snippet);
+        }
+
+        return prefix + NormalizeFinalLine(lastStatement);
+    }
+
     private static string NormalizeFinalLine(string line)
     {
         var trimmedEnd = line.TrimEnd();
@@ -159,6 +169,248 @@ internal static class SnippetNormalizer
         }
 
         return trimmedEnd[..^1].TrimEnd();
+    }
+
+    /// <summary>
+    ///     Splits a trailing expression from earlier top-level statements so a one-line script such as
+    ///     <c>var rows = db.Users.ToList(); rows.Count()</c> still returns the last value.
+    /// </summary>
+    private static bool TrySplitLastTopLevelStatement(
+        string snippet,
+        out string prefix,
+        out string lastStatement)
+    {
+        prefix = string.Empty;
+        lastStatement = snippet;
+
+        var lastSeparator = -1;
+        var depth = 0;
+        var index = 0;
+
+        while (index < snippet.Length)
+        {
+            var character = snippet[index];
+
+            if (character == '/' && index + 1 < snippet.Length)
+            {
+                if (snippet[index + 1] == '/')
+                {
+                    break;
+                }
+
+                if (snippet[index + 1] == '*')
+                {
+                    var end = snippet.IndexOf("*/", index + 2, StringComparison.Ordinal);
+                    index = end < 0 ? snippet.Length : end + 2;
+                    continue;
+                }
+            }
+
+            if (character is '"' or '\'' or '@' or '$')
+            {
+                if (TrySkipLiteral(snippet, index, out var literalEnd))
+                {
+                    index = literalEnd + 1;
+                    continue;
+                }
+            }
+
+            switch (character)
+            {
+                case '(':
+                case '[':
+                case '{':
+                    depth++;
+                    break;
+
+                case ')':
+                case ']':
+                case '}':
+                    if (depth > 0)
+                    {
+                        depth--;
+                    }
+
+                    break;
+
+                case ';' when depth == 0:
+                    lastSeparator = index;
+                    break;
+            }
+
+            index++;
+        }
+
+        if (lastSeparator < 0)
+        {
+            return false;
+        }
+
+        var remainder = snippet[(lastSeparator + 1)..];
+
+        if (string.IsNullOrWhiteSpace(remainder))
+        {
+            return false;
+        }
+
+        prefix = snippet[..(lastSeparator + 1)];
+        lastStatement = remainder;
+        return true;
+    }
+
+    private static bool TrySkipLiteral(string text, int startIndex, out int endIndex)
+    {
+        endIndex = startIndex;
+        var index = startIndex;
+
+        var interpolated = false;
+        var verbatim = false;
+
+        if (text[index] == '$' || text[index] == '@')
+        {
+            while (index < text.Length && text[index] is '$' or '@')
+            {
+                interpolated |= text[index] == '$';
+                verbatim |= text[index] == '@';
+                index++;
+            }
+
+            if (index >= text.Length || text[index] is not ('"' or '\''))
+            {
+                return false;
+            }
+        }
+
+        if (text[index] == '\'')
+        {
+            endIndex = SkipQuotedLiteral(text, index, quote: '\'', verbatim: false, interpolated: false);
+            return true;
+        }
+
+        if (text[index] != '"')
+        {
+            return false;
+        }
+
+        if (index + 2 < text.Length && text[index + 1] == '"' && text[index + 2] == '"')
+        {
+            endIndex = SkipRawStringLiteral(text, index);
+            return true;
+        }
+
+        endIndex = SkipQuotedLiteral(text, index, quote: '"', verbatim, interpolated);
+        return true;
+    }
+
+    private static int SkipQuotedLiteral(
+        string text,
+        int startIndex,
+        char quote,
+        bool verbatim,
+        bool interpolated)
+    {
+        var index = startIndex + 1;
+        var interpolationDepth = 0;
+
+        while (index < text.Length)
+        {
+            var character = text[index];
+
+            if (interpolated && interpolationDepth == 0 && character == '{')
+            {
+                if (index + 1 < text.Length && text[index + 1] == '{')
+                {
+                    index += 2;
+                    continue;
+                }
+
+                interpolationDepth = 1;
+                index++;
+                continue;
+            }
+
+            if (interpolated && interpolationDepth > 0)
+            {
+                if (character is '"' or '\'')
+                {
+                    if (TrySkipLiteral(text, index, out var nestedEnd))
+                    {
+                        index = nestedEnd + 1;
+                        continue;
+                    }
+                }
+
+                if (character == '{')
+                {
+                    interpolationDepth++;
+                }
+                else if (character == '}')
+                {
+                    interpolationDepth--;
+                }
+
+                index++;
+                continue;
+            }
+
+            if (!verbatim && character == '\\')
+            {
+                index += 2;
+                continue;
+            }
+
+            if (character == quote)
+            {
+                if (verbatim && index + 1 < text.Length && text[index + 1] == quote)
+                {
+                    index += 2;
+                    continue;
+                }
+
+                return index;
+            }
+
+            index++;
+        }
+
+        return text.Length - 1;
+    }
+
+    private static int SkipRawStringLiteral(string text, int startIndex)
+    {
+        var quoteCount = 0;
+
+        while (startIndex + quoteCount < text.Length && text[startIndex + quoteCount] == '"')
+        {
+            quoteCount++;
+        }
+
+        var index = startIndex + quoteCount;
+
+        while (index < text.Length)
+        {
+            if (text[index] != '"')
+            {
+                index++;
+                continue;
+            }
+
+            var closing = 0;
+
+            while (index + closing < text.Length && text[index + closing] == '"')
+            {
+                closing++;
+            }
+
+            if (closing >= quoteCount)
+            {
+                return index + quoteCount - 1;
+            }
+
+            index += closing;
+        }
+
+        return text.Length - 1;
     }
 
     private static bool RequiresStatementTerminator(string line)
