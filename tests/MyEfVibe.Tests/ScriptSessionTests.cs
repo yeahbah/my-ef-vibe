@@ -86,6 +86,44 @@ public sealed class ScriptSessionTests
         Assert.Equal(2, result);
     }
 
+    [Fact]
+    public async Task EvaluateAsync_string_join_projection_returns_joined_names()
+    {
+        var options = new DbContextOptionsBuilder<FakeRewriterDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+
+        await using var context = new FakeRewriterDbContext(options);
+        context.Users.AddRange(
+            new FakeRewriterUser { Id = 1, Name = "Ann" },
+            new FakeRewriterUser { Id = 2, Name = "Bob" });
+        await context.SaveChangesAsync();
+
+        using var assemblyLoader = new InteractiveAssemblyLoader();
+        assemblyLoader.RegisterDependency(typeof(FakeRewriterDbContext).Assembly);
+        assemblyLoader.RegisterDependency(typeof(DbContext).Assembly);
+        assemblyLoader.RegisterDependency(typeof(ReplQueryableRuntime).Assembly);
+
+        var workspaceAssemblyPaths = new[]
+            {
+                typeof(FakeRewriterDbContext).Assembly.Location,
+                typeof(DbContext).Assembly.Location,
+                typeof(ReplQueryableRuntime).Assembly.Location
+            }
+            .Where(static path => !string.IsNullOrWhiteSpace(path))
+            .ToImmutableHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var session = new ScriptSession(
+            typeof(FakeRewriterDbContext),
+            context,
+            workspaceAssemblyPaths,
+            assemblyLoader);
+
+        var result = await session.EvaluateAsync("string.Join(\",\", db.Users.Select(u => u.Name))");
+
+        Assert.Equal("Ann,Bob", result);
+    }
+
 }
 
 public sealed class ProbeHistoryDbContext(DbContextOptions<ProbeHistoryDbContext> options)
