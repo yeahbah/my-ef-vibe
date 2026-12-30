@@ -338,7 +338,7 @@ internal static class SnippetNormalizer
 
     private static bool LooksLikeTypeDeclaration(string text)
     {
-        var equalsIndex = text.IndexOf('=');
+        var equalsIndex = FindAssignmentEqualsIndex(text);
 
         if (equalsIndex <= 0)
         {
@@ -359,5 +359,91 @@ internal static class SnippetNormalizer
 
         // Heuristic: type name followed by identifier (`int id`, `List<int> items`).
         return char.IsLetter(left[0]) && left.Contains(' ');
+    }
+
+    /// <summary>
+    ///     Finds a top-level declaration assignment <c>=</c>, ignoring <c>=&gt;</c>, comparisons,
+    ///     nested initializers, and operators inside literals. A naive <c>IndexOf('=')</c> matches
+    ///     the arrow in <c>u =&gt; u.Name</c> and then treats ordinary expressions such as
+    ///     <c>string.Join(", ", items.Select(u =&gt; u.Name))</c> as statements.
+    /// </summary>
+    private static int FindAssignmentEqualsIndex(string text)
+    {
+        var inString = '\0';
+        var verbatim = false;
+        var depth = 0;
+
+        for (var index = 0; index < text.Length; index++)
+        {
+            var character = text[index];
+
+            if (inString != '\0')
+            {
+                if (!verbatim && character == '\\')
+                {
+                    index++;
+                    continue;
+                }
+
+                if (character == inString)
+                {
+                    if (verbatim && index + 1 < text.Length && text[index + 1] == inString)
+                    {
+                        index++;
+                        continue;
+                    }
+
+                    inString = '\0';
+                    verbatim = false;
+                }
+
+                continue;
+            }
+
+            if (character is '"' or '\'')
+            {
+                inString = character;
+                verbatim = character == '"' && index > 0 && text[index - 1] == '@';
+                continue;
+            }
+
+            switch (character)
+            {
+                case '(':
+                case '[':
+                case '{':
+                    depth++;
+                    continue;
+
+                case ')':
+                case ']':
+                case '}':
+                    if (depth > 0)
+                    {
+                        depth--;
+                    }
+
+                    continue;
+            }
+
+            if (character != '=' || depth != 0)
+            {
+                continue;
+            }
+
+            if (index > 0 && text[index - 1] is '=' or '!' or '<' or '>')
+            {
+                continue;
+            }
+
+            if (index + 1 < text.Length && text[index + 1] is '=' or '>')
+            {
+                continue;
+            }
+
+            return index;
+        }
+
+        return -1;
     }
 }
